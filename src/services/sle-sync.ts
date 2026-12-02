@@ -61,7 +61,7 @@ const EditalLoteSummarySchema = z.object({
 const EditalDetailResponseSchema = z.object({
   edle: z.string().optional(),
   edital: z.string().optional(),
-  situacao: z.string().optional(),
+  situacao: z.union([z.string(), z.number()]).nullable().optional(),
   permitePF: z.boolean().optional(),
   orgao: z.string().optional(),
   cidade: z.string().optional(),
@@ -70,34 +70,34 @@ const EditalDetailResponseSchema = z.object({
   dataClassificacao: z.string().nullable().optional(),
   dataAberturaLances: z.string().nullable().optional(),
   formaContato: z.string().nullable().optional(),
-  listaLotes: z.array(EditalLoteSummarySchema).optional().default([]),
+  listaLotes: z.array(EditalLoteSummarySchema).nullable().optional(),
 });
 
 const LoteDetailResponseSchema = z.object({
   avisosErratas: z
     .array(
       z.object({
-        data: z.string().optional().default(""),
-        codigoTipo: z.union([z.string(), z.number()]).optional(),
-        tipo: z.string().optional().default(""),
-        texto: z.string().optional().default(""),
+        data: z.string().nullable().optional(),
+        codigoTipo: z.union([z.string(), z.number()]).nullable().optional(),
+        tipo: z.string().nullable().optional(),
+        texto: z.string().nullable().optional(),
       })
     )
-    .optional()
-    .default([]),
+    .nullable()
+    .optional(),
   itensDetalhesLote: z
     .array(
       z.object({
-        recintoArmazenador: z.string().optional().default(""),
-        nrReferencia: z.union([z.string(), z.number()]).optional(),
-        quantidade: z.number().optional().default(1),
-        unMedida: z.string().optional().default("UN"),
-        descricao: z.string().optional().default(""),
+        recintoArmazenador: z.string().nullable().optional(),
+        nrReferencia: z.union([z.string(), z.number()]).nullable().optional(),
+        quantidade: z.number().nullable().optional(),
+        unMedida: z.string().nullable().optional(),
+        descricao: z.string().nullable().optional(),
       })
     )
-    .optional()
-    .default([]),
-  imagens: z.array(SleImageSchema).optional().default([]),
+    .nullable()
+    .optional(),
+  imagens: z.array(SleImageSchema).nullable().optional(),
 });
 
 function parseSleDate(value: string | null | undefined): Date | null {
@@ -260,6 +260,16 @@ export async function syncEdital(
   const editalId = existingEdital?.id ?? edleToId(edle);
 
   const detail = await fetchSleJson(`/edital/${edle}`, EditalDetailResponseSchema);
+  const listaLotes = detail.listaLotes ?? [];
+  const situacaoLabel =
+    typeof detail.situacao === "string" && detail.situacao.trim()
+      ? detail.situacao
+      : existingEdital?.situacaoLabel ||
+        (detail.situacao === 3
+          ? "Aberto para Proposta"
+          : detail.situacao === 2
+            ? "Próximos Editais"
+            : "Desconhecida");
 
   await prisma.edital.upsert({
     where: { id: editalId },
@@ -267,7 +277,7 @@ export async function syncEdital(
       id: editalId,
       edle,
       codigoFormatado: detail.edital || existingEdital?.codigoFormatado || edle,
-      situacaoLabel: detail.situacao || existingEdital?.situacaoLabel || "Desconhecida",
+      situacaoLabel,
       orgao: detail.orgao || existingEdital?.orgao || "",
       cidade: detail.cidade || existingEdital?.cidade || "",
       permitePF: detail.permitePF ?? existingEdital?.permitePF ?? false,
@@ -276,12 +286,12 @@ export async function syncEdital(
       dataClassificacao: parseSleDate(detail.dataClassificacao),
       dataAberturaLances: parseSleDate(detail.dataAberturaLances),
       formaContato: detail.formaContato ?? null,
-      totalLotes: detail.listaLotes.length,
+      totalLotes: listaLotes.length,
       ultimaSincronizacao: new Date(),
     },
     update: {
       codigoFormatado: detail.edital || existingEdital?.codigoFormatado || edle,
-      situacaoLabel: detail.situacao || existingEdital?.situacaoLabel || "Desconhecida",
+      situacaoLabel,
       orgao: detail.orgao || existingEdital?.orgao || "",
       cidade: detail.cidade || existingEdital?.cidade || "",
       permitePF: detail.permitePF ?? existingEdital?.permitePF ?? false,
@@ -290,7 +300,7 @@ export async function syncEdital(
       dataClassificacao: parseSleDate(detail.dataClassificacao),
       dataAberturaLances: parseSleDate(detail.dataAberturaLances),
       formaContato: detail.formaContato ?? null,
-      totalLotes: detail.listaLotes.length,
+      totalLotes: listaLotes.length,
       ultimaSincronizacao: new Date(),
     },
   });
@@ -309,7 +319,7 @@ export async function syncEdital(
   let lotesResumoAtualizados = 0;
   const lotesParaDetalhar: { loteId: string; numero: number }[] = [];
 
-  for (const loteSummary of detail.listaLotes) {
+  for (const loteSummary of listaLotes) {
     const loteId = `${editalId}_${loteSummary.loleNrSq}`;
     const prev = existingMap.get(loteId);
     const houveAlteracaoAvisos =
@@ -377,20 +387,23 @@ export async function syncEdital(
       LoteDetailResponseSchema
     );
 
-    const recintoPrincipal = loteDetail.itensDetalhesLote[0]?.recintoArmazenador || null;
+    const itensLista = loteDetail.itensDetalhesLote ?? [];
+    const avisosLista = loteDetail.avisosErratas ?? [];
+    const imagensLista = loteDetail.imagens ?? [];
+    const recintoPrincipal = itensLista[0]?.recintoArmazenador || null;
     const ufExtraida = extractUf(recintoPrincipal) || extractUf(detail.cidade);
 
     await prisma.$transaction(async (tx) => {
       await tx.itemLote.deleteMany({ where: { loteId } });
 
-      if (loteDetail.itensDetalhesLote.length > 0) {
+      if (itensLista.length > 0) {
         await tx.itemLote.createMany({
-          data: loteDetail.itensDetalhesLote.map((item) => ({
+          data: itensLista.map((item) => ({
             loteId,
-            descricaoOriginal: item.descricao,
-            quantidade: item.quantidade,
-            unMedida: item.unMedida,
-            recintoArmazenador: item.recintoArmazenador,
+            descricaoOriginal: item.descricao ?? "",
+            quantidade: item.quantidade ?? 1,
+            unMedida: item.unMedida ?? "UN",
+            recintoArmazenador: item.recintoArmazenador ?? "",
           })),
         });
       }
@@ -400,9 +413,9 @@ export async function syncEdital(
         data: {
           recintoPrincipal,
           uf: ufExtraida,
-          avisosJson: loteDetail.avisosErratas as unknown as Prisma.InputJsonValue,
-          ...(loteDetail.imagens.length > 0
-            ? { imagensJson: loteDetail.imagens as unknown as Prisma.InputJsonValue }
+          avisosJson: avisosLista as unknown as Prisma.InputJsonValue,
+          ...(imagensLista.length > 0
+            ? { imagensJson: imagensLista as unknown as Prisma.InputJsonValue }
             : {}),
           detalhesSincronizados: true,
         },
@@ -413,7 +426,7 @@ export async function syncEdital(
   return {
     editalId,
     edle,
-    totalLotesEdital: detail.listaLotes.length,
+    totalLotesEdital: listaLotes.length,
     lotesResumoAtualizados,
     lotesDetalhesSincronizados: processed,
     errosDetalhes: errors,
