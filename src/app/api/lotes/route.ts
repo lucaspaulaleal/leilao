@@ -16,8 +16,10 @@ export async function GET(req: NextRequest) {
     const minValor = sp.get("minValor") ? Number(sp.get("minValor")) : undefined;
     const maxValor = sp.get("maxValor") ? Number(sp.get("maxValor")) : undefined;
     const dataLimite = sp.get("dataLimite") || undefined;
+    const minDesagio = sp.get("minDesagio") ? Number(sp.get("minDesagio")) : undefined;
+    const apenasDetalhados = sp.get("apenasDetalhados") === "true";
     const q = sp.get("q")?.trim() || undefined;
-    const sort = sp.get("sort") || "margem";
+    const sort = sp.get("sort") || "desagio";
 
     const where: Prisma.LoteWhereInput = {
       ...(editalId ? { editalId } : {}),
@@ -25,6 +27,10 @@ export async function GET(req: NextRequest) {
       ...(tipo ? { tipo } : {}),
       ...(apenasPF ? { permitePF: true } : {}),
       ...(apenasFavoritos ? { favorito: true } : {}),
+      ...(apenasDetalhados ? { detalhesSincronizados: true } : {}),
+      ...(minDesagio !== undefined && !Number.isNaN(minDesagio)
+        ? { desagioOficialPct: { gte: minDesagio } }
+        : {}),
       ...(ocultarRiscos
         ? { NOT: { tagsRisco: { hasSome: CRITICAL_RISK_TAGS } } }
         : {}),
