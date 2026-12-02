@@ -708,13 +708,6 @@ export default function DashboardPage() {
                   </div>
                 </Link>
 
-                <button
-                  type="button"
-                  onClick={() => toggleFavorite(lote)}
-                  aria-label="Favoritar lote"
-                  className="absolute right-2.5 top-2.5 hidden"
-                />
-
                 <CardContent className="relative flex flex-1 flex-col justify-between gap-3.5 p-4">
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2 text-xs text-slate-500">

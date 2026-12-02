@@ -40,12 +40,16 @@ function sleep(ms: number): Promise<void> {
 function cleanDescriptionDeterministic(raw: string): string {
   return raw
     .replace(/\/{2,}/g, " ")
+    .replace(/["“”]?VEDADA A COMERCIALIZA[ÇC][ÃA]O["“”]?/gi, " ")
+    .replace(/\bPAIS\s*:\s*[^\s-]+/gi, " ")
+    .replace(/\bIMEI\s*[:\-]?\s*\d+/gi, " ")
     .replace(/\b(S\/N|N\/S|SERIE|SERIAL|REF\.?|COD\.?|LOTE)\s*[:#-]?\s*[A-Z0-9-]+/gi, " ")
     .replace(/\b[A-Z0-9]{10,}\b/g, " ")
+    .replace(/[-_]+/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .split(" ")
-    .slice(0, 7)
+    .slice(0, 8)
     .join(" ");
 }
 

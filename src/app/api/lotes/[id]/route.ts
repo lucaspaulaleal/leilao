@@ -45,6 +45,14 @@ export async function PATCH(
       );
     }
 
+    const existing = await prisma.lote.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!existing) {
+      return NextResponse.json({ ok: false, error: "Lote não encontrado" }, { status: 404 });
+    }
+
     const updated = await prisma.lote.update({
       where: { id },
       data: {

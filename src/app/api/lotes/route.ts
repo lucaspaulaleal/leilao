@@ -13,10 +13,16 @@ export async function GET(req: NextRequest) {
     const apenasPF = sp.get("apenasPF") === "true";
     const apenasFavoritos = sp.get("apenasFavoritos") === "true";
     const ocultarRiscos = sp.get("ocultarRiscos") === "true";
-    const minValor = sp.get("minValor") ? Number(sp.get("minValor")) : undefined;
-    const maxValor = sp.get("maxValor") ? Number(sp.get("maxValor")) : undefined;
+    const minValorRaw = sp.get("minValor") ? Number(sp.get("minValor")) : undefined;
+    const maxValorRaw = sp.get("maxValor") ? Number(sp.get("maxValor")) : undefined;
+    const minValor =
+      minValorRaw !== undefined && !Number.isNaN(minValorRaw) ? minValorRaw : undefined;
+    const maxValor =
+      maxValorRaw !== undefined && !Number.isNaN(maxValorRaw) ? maxValorRaw : undefined;
     const dataLimite = sp.get("dataLimite") || undefined;
-    const minDesagio = sp.get("minDesagio") ? Number(sp.get("minDesagio")) : undefined;
+    const minDesagioRaw = sp.get("minDesagio") ? Number(sp.get("minDesagio")) : undefined;
+    const minDesagio =
+      minDesagioRaw !== undefined && !Number.isNaN(minDesagioRaw) ? minDesagioRaw : undefined;
     const apenasDetalhados = sp.get("apenasDetalhados") === "true";
     const q = sp.get("q")?.trim() || undefined;
     const sort = sp.get("sort") || "desagio";
@@ -28,17 +34,17 @@ export async function GET(req: NextRequest) {
       ...(apenasPF ? { permitePF: true } : {}),
       ...(apenasFavoritos ? { favorito: true } : {}),
       ...(apenasDetalhados ? { detalhesSincronizados: true } : {}),
-      ...(minDesagio !== undefined && !Number.isNaN(minDesagio)
-        ? { desagioOficialPct: { gte: minDesagio } }
-        : {}),
+      ...(minDesagio !== undefined ? { desagioOficialPct: { gte: minDesagio } } : {}),
       ...(ocultarRiscos
         ? { NOT: { tagsRisco: { hasSome: CRITICAL_RISK_TAGS } } }
         : {}),
-      ...(minValor !== undefined && !Number.isNaN(minValor)
-        ? { valorMinimo: { gte: minValor } }
-        : {}),
-      ...(maxValor !== undefined && !Number.isNaN(maxValor)
-        ? { valorMinimo: { ...(minValor !== undefined ? { gte: minValor } : {}), lte: maxValor } }
+      ...(minValor !== undefined || maxValor !== undefined
+        ? {
+            valorMinimo: {
+              ...(minValor !== undefined ? { gte: minValor } : {}),
+              ...(maxValor !== undefined ? { lte: maxValor } : {}),
+            },
+          }
         : {}),
       ...(dataLimite
         ? { edital: { dataFimPropostas: { lte: new Date(`${dataLimite}T23:59:59-03:00`) } } }
@@ -85,26 +91,29 @@ export async function GET(req: NextRequest) {
       orderBy = [{ edital: { dataFimPropostas: "asc" } }, { numero: "asc" }];
     }
 
-    const lotes = await prisma.lote.findMany({
-      where,
-      orderBy,
-      take: 120,
-      include: {
-        edital: {
-          select: {
-            id: true,
-            edle: true,
-            codigoFormatado: true,
-            cidade: true,
-            situacaoLabel: true,
-            dataFimPropostas: true,
+    const [totalMatching, lotes] = await Promise.all([
+      prisma.lote.count({ where }),
+      prisma.lote.findMany({
+        where,
+        orderBy,
+        take: 120,
+        include: {
+          edital: {
+            select: {
+              id: true,
+              edle: true,
+              codigoFormatado: true,
+              cidade: true,
+              situacaoLabel: true,
+              dataFimPropostas: true,
+            },
           },
+          _count: { select: { itens: true } },
         },
-        _count: { select: { itens: true } },
-      },
-    });
+      }),
+    ]);
 
-    return NextResponse.json({ ok: true, lotes });
+    return NextResponse.json({ ok: true, totalMatching, lotes });
   } catch (err) {
     console.error("[GET /api/lotes]", err);
     return NextResponse.json({ ok: false, error: "Erro ao listar lotes" }, { status: 500 });
