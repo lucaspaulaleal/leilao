@@ -1,0 +1,106 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
+
+const CRITICAL_RISK_TAGS = ["SUCATA", "AVARIADO"];
+
+export async function GET(req: NextRequest) {
+  try {
+    const sp = req.nextUrl.searchParams;
+    const editalId = sp.get("editalId") || undefined;
+    const uf = sp.get("uf") || undefined;
+    const tipo = sp.get("tipo") || undefined;
+    const apenasPF = sp.get("apenasPF") === "true";
+    const apenasFavoritos = sp.get("apenasFavoritos") === "true";
+    const ocultarRiscos = sp.get("ocultarRiscos") === "true";
+    const minValor = sp.get("minValor") ? Number(sp.get("minValor")) : undefined;
+    const maxValor = sp.get("maxValor") ? Number(sp.get("maxValor")) : undefined;
+    const dataLimite = sp.get("dataLimite") || undefined;
+    const q = sp.get("q")?.trim() || undefined;
+    const sort = sp.get("sort") || "margem";
+
+    const where: Prisma.LoteWhereInput = {
+      ...(editalId ? { editalId } : {}),
+      ...(uf ? { uf } : {}),
+      ...(tipo ? { tipo } : {}),
+      ...(apenasPF ? { permitePF: true } : {}),
+      ...(apenasFavoritos ? { favorito: true } : {}),
+      ...(ocultarRiscos
+        ? { NOT: { tagsRisco: { hasSome: CRITICAL_RISK_TAGS } } }
+        : {}),
+      ...(minValor !== undefined && !Number.isNaN(minValor)
+        ? { valorMinimo: { gte: minValor } }
+        : {}),
+      ...(maxValor !== undefined && !Number.isNaN(maxValor)
+        ? { valorMinimo: { ...(minValor !== undefined ? { gte: minValor } : {}), lte: maxValor } }
+        : {}),
+      ...(dataLimite
+        ? { edital: { dataFimPropostas: { lte: new Date(`${dataLimite}T23:59:59-03:00`) } } }
+        : {}),
+      ...(q
+        ? {
+            OR: [
+              { resumoIa: { contains: q, mode: "insensitive" } },
+              { tipo: { contains: q, mode: "insensitive" } },
+              { recintoPrincipal: { contains: q, mode: "insensitive" } },
+              { edital: { cidade: { contains: q, mode: "insensitive" } } },
+              {
+                itens: {
+                  some: {
+                    OR: [
+                      { descricaoOriginal: { contains: q, mode: "insensitive" } },
+                      { termoBuscaLimpo: { contains: q, mode: "insensitive" } },
+                      { marcaIa: { contains: q, mode: "insensitive" } },
+                      { modeloIa: { contains: q, mode: "insensitive" } },
+                    ],
+                  },
+                },
+              },
+            ],
+          }
+        : {}),
+    };
+
+    let orderBy: Prisma.LoteOrderByWithRelationInput[] = [
+      { margemEstimada: { sort: "desc", nulls: "last" } },
+      { desagioOficialPct: { sort: "desc", nulls: "last" } },
+    ];
+
+    if (sort === "roi") {
+      orderBy = [
+        { roiPercentual: { sort: "desc", nulls: "last" } },
+        { desagioOficialPct: { sort: "desc", nulls: "last" } },
+      ];
+    } else if (sort === "desagio") {
+      orderBy = [{ desagioOficialPct: { sort: "desc", nulls: "last" } }];
+    } else if (sort === "menor_lance") {
+      orderBy = [{ valorMinimo: "asc" }];
+    } else if (sort === "encerramento") {
+      orderBy = [{ edital: { dataFimPropostas: "asc" } }, { numero: "asc" }];
+    }
+
+    const lotes = await prisma.lote.findMany({
+      where,
+      orderBy,
+      take: 120,
+      include: {
+        edital: {
+          select: {
+            id: true,
+            edle: true,
+            codigoFormatado: true,
+            cidade: true,
+            situacaoLabel: true,
+            dataFimPropostas: true,
+          },
+        },
+        _count: { select: { itens: true } },
+      },
+    });
+
+    return NextResponse.json({ ok: true, lotes });
+  } catch (err) {
+    console.error("[GET /api/lotes]", err);
+    return NextResponse.json({ ok: false, error: "Erro ao listar lotes" }, { status: 500 });
+  }
+}
