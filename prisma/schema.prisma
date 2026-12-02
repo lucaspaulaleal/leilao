@@ -1,0 +1,86 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum StatusAnalise {
+  PENDENTE
+  PROCESSADO
+  ERRO
+}
+
+model Edital {
+  id                  String    @id // Slug seguro para URL derivado de edle, ex: "100100-6-2026"
+  edle                String    @unique // Chave original da API SLE, ex: "100100/6/2026"
+  codigoFormatado     String
+  situacaoLabel       String
+  orgao               String
+  cidade              String
+  permitePF           Boolean
+  dataInicioPropostas DateTime?
+  dataFimPropostas    DateTime?
+  dataClassificacao   DateTime?
+  dataAberturaLances  DateTime?
+  formaContato        String?
+  totalLotes          Int
+  ultimaSincronizacao DateTime  @default(now())
+  lotes               Lote[]
+}
+
+model Lote {
+  id                   String        @id // Formato "{editalId}_{loleNrSq}", ex: "100100-6-2026_1"
+  editalId             String
+  edital               Edital        @relation(fields: [editalId], references: [id], onDelete: Cascade)
+  numero               Int
+  tipo                 String
+  situacaoLote         Int           @default(0)
+  valorMinimo          Float
+  valorAvaliacao       Float?
+  desagioOficialPct    Float?
+  permitePF            Boolean
+  recintoPrincipal     String?
+  uf                   String?
+  nrAvisos             Int           @default(0)
+  nrErratas            Int           @default(0)
+  avisosJson           Json          @default("[]")
+  imagensJson          Json          @default("[]")
+  detalhesSincronizados Boolean      @default(false)
+  statusAnalise        StatusAnalise @default(PENDENTE)
+  resumoIa             String?
+  tagsRisco            String[]      @default([])
+  valorMercadoEstimado Float?
+  margemEstimada       Float?
+  roiPercentual        Float?
+  favorito             Boolean       @default(false)
+  notasPessoais        String?
+  updatedAt            DateTime      @updatedAt
+  itens                ItemLote[]
+
+  @@index([editalId])
+  @@index([statusAnalise])
+  @@index([permitePF])
+  @@index([desagioOficialPct])
+  @@index([margemEstimada])
+}
+
+model ItemLote {
+  id                    String  @id @default(cuid())
+  loteId                String
+  lote                  Lote    @relation(fields: [loteId], references: [id], onDelete: Cascade)
+  descricaoOriginal     String
+  quantidade            Float
+  unMedida              String
+  recintoArmazenador    String
+  marcaIa               String?
+  modeloIa              String?
+  termoBuscaLimpo       String?
+  precoUnitarioEstimado Float?
+  urlMercadoLivre       String?
+  urlGoogleShopping     String?
+
+  @@index([loteId])
+}
