@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
-import { useParams } from "next/navigation";
+import { useEffect, useState, useCallback, useMemo } from "react";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
   Star,
   Sparkles,
@@ -27,6 +29,7 @@ import {
   formatPercent,
   formatDateTime,
   resolveSleImageUrl,
+  pickCoverImageIndex,
   cn,
 } from "@/lib/utils";
 
@@ -92,11 +95,25 @@ interface LoteDetail {
   itens: ItemLote[];
 }
 
+interface Neighbors {
+  prevId: string | null;
+  prevNumero: number | null;
+  nextId: string | null;
+  nextNumero: number | null;
+}
+
 export default function LoteDetailPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const id = params.id;
 
   const [lote, setLote] = useState<LoteDetail | null>(null);
+  const [neighbors, setNeighbors] = useState<Neighbors>({
+    prevId: null,
+    prevNumero: null,
+    nextId: null,
+    nextNumero: null,
+  });
   const [loading, setLoading] = useState(true);
   const [notas, setNotas] = useState("");
   const [savingNotes, setSavingNotes] = useState(false);
@@ -114,6 +131,11 @@ export default function LoteDetailPage() {
       if (data.ok) {
         setLote(data.lote);
         setNotas(data.lote.notasPessoais ?? "");
+        const imgs = Array.isArray(data.lote.imagensJson) ? data.lote.imagensJson : [];
+        setSelectedImgIdx(pickCoverImageIndex(imgs));
+        if (data.neighbors) {
+          setNeighbors(data.neighbors);
+        }
       }
     } finally {
       setLoading(false);
@@ -127,13 +149,49 @@ export default function LoteDetailPage() {
     return () => clearTimeout(timer);
   }, [loadLote]);
 
+  const imagens = useMemo(
+    () => (Array.isArray(lote?.imagensJson) ? lote.imagensJson : []),
+    [lote]
+  );
+  const totalImages = imagens.length;
+
+  const goToImage = useCallback(
+    (nextIdx: number) => {
+      if (totalImages === 0) return;
+      const normalized = ((nextIdx % totalImages) + totalImages) % totalImages;
+      setSelectedImgIdx(normalized);
+      if (zoomImg) {
+        const nextUrl = resolveSleImageUrl(
+          imagens[normalized]?.src || imagens[normalized]?.min
+        );
+        if (nextUrl) setZoomImg(nextUrl);
+      }
+    },
+    [totalImages, zoomImg, imagens]
+  );
+
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setZoomImg(null);
+      if (e.key === "Escape") {
+        setZoomImg(null);
+        return;
+      }
+      if (zoomImg) {
+        if (e.key === "ArrowLeft") goToImage(selectedImgIdx - 1);
+        if (e.key === "ArrowRight") goToImage(selectedImgIdx + 1);
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "ArrowLeft" && neighbors.prevId) {
+        router.push(`/lote/${neighbors.prevId}`);
+      } else if (e.key === "ArrowRight" && neighbors.nextId) {
+        router.push(`/lote/${neighbors.nextId}`);
+      }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [zoomImg, selectedImgIdx, goToImage, neighbors.prevId, neighbors.nextId, router]);
 
   async function toggleFavorite() {
     if (!lote) return;
@@ -205,7 +263,6 @@ export default function LoteDetailPage() {
     );
   }
 
-  const imagens = Array.isArray(lote.imagensJson) ? lote.imagensJson : [];
   const avisos = Array.isArray(lote.avisosJson) ? lote.avisosJson : [];
   const activeImg = imagens[selectedImgIdx] ?? imagens[0];
   const mainImgUrl = resolveSleImageUrl(activeImg?.src || activeImg?.min);
@@ -217,16 +274,55 @@ export default function LoteDetailPage() {
 
   return (
     <div className="space-y-6">
+      {/* Barra de Navegação entre Lotes */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white/80 px-4 py-2.5 dark:border-[#232A36] dark:bg-[#141922]">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900 dark:text-stone-300 dark:hover:text-white"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Voltar para Oportunidades
+        </Link>
+
+        <div className="flex items-center gap-2">
+          {neighbors.prevId ? (
+            <Link href={`/lote/${neighbors.prevId}`}>
+              <Button size="sm" variant="outline">
+                <ChevronLeft className="h-4 w-4" />
+                Anterior (#{neighbors.prevNumero})
+              </Button>
+            </Link>
+          ) : (
+            <Button size="sm" variant="outline" disabled>
+              <ChevronLeft className="h-4 w-4" />
+              Anterior
+            </Button>
+          )}
+
+          <span className="hidden text-xs font-medium text-stone-400 sm:inline">
+            Lote #{lote.numero}
+          </span>
+
+          {neighbors.nextId ? (
+            <Link href={`/lote/${neighbors.nextId}`}>
+              <Button size="sm" variant="outline">
+                Próximo (#{neighbors.nextNumero})
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            </Link>
+          ) : (
+            <Button size="sm" variant="outline" disabled>
+              Próximo
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          )}
+        </div>
+      </div>
+
       {/* Cabeçalho */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex items-start gap-3">
-          <Link href="/">
-            <Button variant="outline" size="icon" className="mt-0.5 shrink-0">
-              <ArrowLeft className="h-4 w-4" />
-            </Button>
-          </Link>
-          <div>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+        <div>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
               <span className="font-medium text-slate-700 dark:text-slate-300">
                 Edital {lote.edital.codigoFormatado}
               </span>
@@ -241,7 +337,6 @@ export default function LoteDetailPage() {
             <h1 className="mt-1 text-xl font-bold tracking-tight sm:text-2xl">
               Lote #{lote.numero} — {lote.resumoIa || lote.tipo}
             </h1>
-          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -335,22 +430,54 @@ export default function LoteDetailPage() {
             <Card className="overflow-hidden">
               <CardContent className="p-4 space-y-3">
                 {mainImgUrl && (
-                  <button
-                    type="button"
-                    onClick={() => setZoomImg(mainImgUrl)}
-                    className="group relative block h-80 w-full overflow-hidden rounded-xl bg-slate-100 cursor-zoom-in dark:bg-slate-800"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={mainImgUrl}
-                      alt={`Lote ${lote.numero}`}
-                      className="h-full w-full object-contain"
-                    />
-                    <span className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full bg-black/70 px-3 py-1 text-xs font-medium text-white opacity-90 group-hover:opacity-100">
+                  <div className="group relative h-80 w-full overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setZoomImg(mainImgUrl)}
+                      className="block h-full w-full cursor-zoom-in"
+                      aria-label="Ampliar imagem"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={mainImgUrl}
+                        alt={`Lote ${lote.numero}`}
+                        className="h-full w-full object-contain"
+                      />
+                    </button>
+
+                    {imagens.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => goToImage(selectedImgIdx - 1)}
+                          aria-label="Foto anterior"
+                          className="absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-black/65 p-2 text-white shadow transition-opacity hover:bg-black/85 cursor-pointer"
+                        >
+                          <ChevronLeft className="h-5 w-5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => goToImage(selectedImgIdx + 1)}
+                          aria-label="Próxima foto"
+                          className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-black/65 p-2 text-white shadow transition-opacity hover:bg-black/85 cursor-pointer"
+                        >
+                          <ChevronRight className="h-5 w-5" />
+                        </button>
+                        <span className="absolute bottom-3 left-3 rounded-full bg-black/70 px-2.5 py-1 text-xs font-medium text-white">
+                          {selectedImgIdx + 1} / {imagens.length}
+                        </span>
+                      </>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setZoomImg(mainImgUrl)}
+                      className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full bg-black/70 px-3 py-1 text-xs font-medium text-white opacity-90 hover:opacity-100 cursor-pointer"
+                    >
                       <ZoomIn className="h-3.5 w-3.5" />
                       Ampliar
-                    </span>
-                  </button>
+                    </button>
+                  </div>
                 )}
 
                 {imagens.length > 1 && (
@@ -633,6 +760,37 @@ export default function LoteDetailPage() {
           >
             <X className="h-5 w-5" />
           </button>
+
+          {imagens.length > 1 && (
+            <>
+              <button
+                type="button"
+                aria-label="Foto anterior"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  goToImage(selectedImgIdx - 1);
+                }}
+                className="absolute left-4 top-1/2 -translate-y-1/2 rounded-full bg-white/90 p-2.5 text-slate-900 shadow hover:bg-white cursor-pointer"
+              >
+                <ChevronLeft className="h-6 w-6" />
+              </button>
+              <button
+                type="button"
+                aria-label="Próxima foto"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  goToImage(selectedImgIdx + 1);
+                }}
+                className="absolute right-4 top-1/2 -translate-y-1/2 rounded-full bg-white/90 p-2.5 text-slate-900 shadow hover:bg-white cursor-pointer"
+              >
+                <ChevronRight className="h-6 w-6" />
+              </button>
+              <span className="absolute bottom-5 left-1/2 -translate-x-1/2 rounded-full bg-black/75 px-3 py-1 text-xs font-semibold text-white">
+                {selectedImgIdx + 1} / {imagens.length}
+              </span>
+            </>
+          )}
+
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={zoomImg}

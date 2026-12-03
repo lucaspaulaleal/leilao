@@ -289,16 +289,19 @@ export async function analyzePendingLotes(options?: {
   totalProcessados: number;
   sucesso: number;
   erros: number;
+  restantes: number;
   resultados: AnalyzeResult[];
 }> {
   const { editalId, limite = 20 } = options ?? {};
 
+  const where = {
+    detalhesSincronizados: true,
+    statusAnalise: "PENDENTE" as const,
+    ...(editalId ? { editalId } : {}),
+  };
+
   const pendentes = await prisma.lote.findMany({
-    where: {
-      detalhesSincronizados: true,
-      statusAnalise: "PENDENTE",
-      ...(editalId ? { editalId } : {}),
-    },
+    where,
     orderBy: [{ desagioOficialPct: "desc" }, { numero: "asc" }],
     take: limite,
     select: { id: true },
@@ -315,10 +318,13 @@ export async function analyzePendingLotes(options?: {
     }
   }
 
+  const restantes = await prisma.lote.count({ where });
+
   return {
     totalProcessados: resultados.length,
     sucesso: resultados.filter((r) => r.status === "PROCESSADO").length,
     erros: resultados.filter((r) => r.status === "ERRO").length,
+    restantes,
     resultados,
   };
 }

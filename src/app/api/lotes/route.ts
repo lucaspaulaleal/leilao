@@ -9,7 +9,11 @@ export async function GET(req: NextRequest) {
     const sp = req.nextUrl.searchParams;
     const editalId = sp.get("editalId") || undefined;
     const uf = sp.get("uf") || undefined;
-    const tipo = sp.get("tipo") || undefined;
+    const tipos = sp
+      .getAll("tipo")
+      .flatMap((v) => v.split(","))
+      .map((v) => v.trim())
+      .filter(Boolean);
     const apenasPF = sp.get("apenasPF") === "true";
     const apenasFavoritos = sp.get("apenasFavoritos") === "true";
     const ocultarRiscos = sp.get("ocultarRiscos") === "true";
@@ -30,7 +34,7 @@ export async function GET(req: NextRequest) {
     const where: Prisma.LoteWhereInput = {
       ...(editalId ? { editalId } : {}),
       ...(uf ? { uf } : {}),
-      ...(tipo ? { tipo } : {}),
+      ...(tipos.length > 0 ? { tipo: { in: tipos } } : {}),
       ...(apenasPF ? { permitePF: true } : {}),
       ...(apenasFavoritos ? { favorito: true } : {}),
       ...(apenasDetalhados ? { detalhesSincronizados: true } : {}),
@@ -91,7 +95,7 @@ export async function GET(req: NextRequest) {
       orderBy = [{ edital: { dataFimPropostas: "asc" } }, { numero: "asc" }];
     }
 
-    const [totalMatching, lotes] = await Promise.all([
+    const [totalMatching, lotes, rawUfs, rawTipos] = await Promise.all([
       prisma.lote.count({ where }),
       prisma.lote.findMany({
         where,
@@ -111,9 +115,30 @@ export async function GET(req: NextRequest) {
           _count: { select: { itens: true } },
         },
       }),
+      prisma.lote.findMany({
+        where: editalId ? { editalId } : undefined,
+        distinct: ["uf"],
+        select: { uf: true },
+      }),
+      prisma.lote.findMany({
+        where: editalId ? { editalId } : undefined,
+        distinct: ["tipo"],
+        select: { tipo: true },
+      }),
     ]);
 
-    return NextResponse.json({ ok: true, totalMatching, lotes });
+    const facets = {
+      ufs: rawUfs
+        .map((r) => r.uf)
+        .filter((v): v is string => Boolean(v))
+        .sort(),
+      tipos: rawTipos
+        .map((r) => r.tipo)
+        .filter(Boolean)
+        .sort(),
+    };
+
+    return NextResponse.json({ ok: true, totalMatching, lotes, facets });
   } catch (err) {
     console.error("[GET /api/lotes]", err);
     return NextResponse.json({ ok: false, error: "Erro ao listar lotes" }, { status: 500 });

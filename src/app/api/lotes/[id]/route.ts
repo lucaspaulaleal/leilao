@@ -23,7 +23,30 @@ export async function GET(
     if (!lote) {
       return NextResponse.json({ ok: false, error: "Lote não encontrado" }, { status: 404 });
     }
-    return NextResponse.json({ ok: true, lote });
+
+    const [prev, next] = await Promise.all([
+      prisma.lote.findFirst({
+        where: { editalId: lote.editalId, numero: { lt: lote.numero } },
+        orderBy: { numero: "desc" },
+        select: { id: true, numero: true },
+      }),
+      prisma.lote.findFirst({
+        where: { editalId: lote.editalId, numero: { gt: lote.numero } },
+        orderBy: { numero: "asc" },
+        select: { id: true, numero: true },
+      }),
+    ]);
+
+    return NextResponse.json({
+      ok: true,
+      lote,
+      neighbors: {
+        prevId: prev?.id ?? null,
+        prevNumero: prev?.numero ?? null,
+        nextId: next?.id ?? null,
+        nextNumero: next?.numero ?? null,
+      },
+    });
   } catch (err) {
     console.error("[GET /api/lotes/[id]]", err);
     return NextResponse.json({ ok: false, error: "Erro ao buscar lote" }, { status: 500 });
